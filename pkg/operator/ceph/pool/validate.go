@@ -313,9 +313,14 @@ func validateWriteAffinity(clusterSpec *cephv1.ClusterSpec, p *cephv1.PoolSpec, 
 		if count := countCrushBuckets(crush, parents, subtree, subFailureDomain, p.DeviceClass); count < int(replicas) {
 			return errors.Errorf("crush bucket %q has %d buckets of type %q with OSDs%s, at least %d are required", name, count, subFailureDomain, deviceClassSuffix(p.DeviceClass), replicas)
 		}
-		// Sub failure domains can share a leaf bucket, so count the distinct OSDs that can hold the replicas
-		if count := countCrushBuckets(crush, parents, subtree, "osd", p.DeviceClass); count < int(replicas) {
-			return errors.Errorf("failure domain %q has %d eligible OSDs, need at least %d", name, count, replicas)
+		// Sub failure domains can share a leaf bucket, which lets a single OSD hold more than one replica
+		for _, device := range crush.Devices {
+			if !subtree[device.ID] || (p.DeviceClass != "" && device.Class != p.DeviceClass) {
+				continue
+			}
+			if ancestors := closestCrushAncestors(parents, subtree, device.ID, subFailureDomain); len(ancestors) > 1 {
+				return errors.Errorf("failure domain %q has OSD %d under more than one %s bucket", name, device.ID, subFailureDomain)
+			}
 		}
 	}
 	return nil
@@ -405,27 +410,36 @@ func countCrushBuckets(crush cephclient.CrushMap, parents map[int][]*cephclient.
 			found[device.ID] = true
 			continue
 		}
-		// A bucket can be linked under several parents, follow every path inside the subtree up to the closest
-		// ancestor of the type
-		visited := map[int]bool{}
-		queue := []int{device.ID}
-		for len(queue) > 0 {
-			id := queue[0]
-			queue = queue[1:]
-			for _, bucket := range parents[id] {
-				if !subtree[bucket.ID] || visited[bucket.ID] {
-					continue
-				}
-				visited[bucket.ID] = true
-				if bucket.TypeName == typeName {
-					found[bucket.ID] = true
-					continue
-				}
-				queue = append(queue, bucket.ID)
-			}
+		for id := range closestCrushAncestors(parents, subtree, device.ID, typeName) {
+			found[id] = true
 		}
 	}
 	return len(found)
+}
+
+// closestCrushAncestors returns the IDs of the closest buckets of the type reachable from the device inside the
+// subtree. A bucket can be linked under several parents, so every path inside the subtree is followed up to the
+// closest ancestor of the type.
+func closestCrushAncestors(parents map[int][]*cephclient.CrushBucket, subtree map[int]bool, deviceID int, typeName string) map[int]bool {
+	found := map[int]bool{}
+	visited := map[int]bool{}
+	queue := []int{deviceID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, bucket := range parents[id] {
+			if !subtree[bucket.ID] || visited[bucket.ID] {
+				continue
+			}
+			visited[bucket.ID] = true
+			if bucket.TypeName == typeName {
+				found[bucket.ID] = true
+				continue
+			}
+			queue = append(queue, bucket.ID)
+		}
+	}
+	return found
 }
 
 // crushParents maps the ID of every bucket and device to its parent buckets

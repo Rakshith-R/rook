@@ -31,6 +31,15 @@ import (
 
 var compiledCrushRuleRegex = regexp.MustCompile(`(?m)^rule (\S+) \{\n\s+id (\d+)`)
 
+// renderCrushRules renders the rules in the plain text format understood by crushtool
+func renderCrushRules(rules []ruleSpec) string {
+	rendered := ""
+	for _, rule := range rules {
+		rendered += fmt.Sprintf("rule %s {\n id %d\n}\n", rule.Name, rule.ID)
+	}
+	return rendered
+}
+
 // fakeCrushCluster is a thread safe in-memory crush map shared by concurrent rule writers
 type fakeCrushCluster struct {
 	mu      sync.Mutex
@@ -45,7 +54,12 @@ func (f *fakeCrushCluster) context() *clusterd.Context {
 		if command == "crushtool" {
 			switch args[0] {
 			case "--decompile":
-				return "", os.WriteFile(args[3], nil, 0o600)
+				buf, err := os.ReadFile(args[1])
+				if err != nil {
+					return "", err
+				}
+				// #nosec G703 -- test fake writing to the temporary file path of the code under test
+				return "", os.WriteFile(args[3], buf, 0o600)
 			case "--compile":
 				buf, err := os.ReadFile(args[1])
 				if err != nil {
@@ -83,7 +97,9 @@ func (f *fakeCrushCluster) context() *clusterd.Context {
 			defer f.mu.Unlock()
 			return fmt.Sprintf(`{"crush_version": %d}`, f.version), nil
 		case "getcrushmap":
-			return "", os.WriteFile(args[3], []byte("compiled"), 0o600)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return "", os.WriteFile(args[3], []byte(renderCrushRules(f.rules)), 0o600)
 		case "setcrushmap":
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -94,7 +110,7 @@ func (f *fakeCrushCluster) context() *clusterd.Context {
 			if prior != f.version {
 				return "", fmt.Errorf("prior_version %d does not match crush version %d", prior, f.version)
 			}
-			f.rules = append(f.rules, f.pending[args[3]]...)
+			f.rules = f.pending[args[3]]
 			delete(f.pending, args[3])
 			f.version++
 			return "", nil
@@ -105,7 +121,10 @@ func (f *fakeCrushCluster) context() *clusterd.Context {
 }
 
 func TestAddCrushRuleConcurrent(t *testing.T) {
-	fake := &fakeCrushCluster{pending: map[string][]ruleSpec{}}
+	fake := &fakeCrushCluster{
+		rules:   []ruleSpec{{ID: 0, Name: "replicated_rule"}},
+		pending: map[string][]ruleSpec{},
+	}
 	context := fake.context()
 	clusterInfo := AdminTestClusterInfo("mycluster")
 
@@ -132,9 +151,14 @@ func TestAddCrushRuleConcurrent(t *testing.T) {
 	for _, rule := range fake.rules {
 		ids[rule.Name] = rule.ID
 	}
-	assert.Len(t, ids, len(ruleNames))
+	assert.Len(t, ids, len(ruleNames)+1)
+	assert.Contains(t, ids, "replicated_rule")
 	for _, ruleName := range ruleNames {
 		assert.Contains(t, ids, ruleName)
 	}
-	assert.NotEqual(t, ids[ruleNames[0]], ids[ruleNames[1]])
+	distinctIDs := map[int]bool{}
+	for _, id := range ids {
+		distinctIDs[id] = true
+	}
+	assert.Len(t, distinctIDs, len(ids))
 }
