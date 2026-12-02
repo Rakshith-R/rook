@@ -636,6 +636,32 @@ func testCreateStretchCrushRule(t *testing.T, alreadyExists bool) {
 	assert.NoError(t, err)
 }
 
+func TestUpdateCrushMapRuleAddedBeforeVersionRead(t *testing.T) {
+	dumps := 0
+	executor := &exectest.MockExecutor{}
+	executor.MockExecuteCommandWithOutput = func(command string, args ...string) (string, error) {
+		logger.Infof("Command: %s %v", command, args)
+		if args[0] == "osd" && args[1] == "dump" {
+			return `{"crush_version": 1}`, nil
+		}
+		if args[0] == "osd" && args[1] == "crush" && args[2] == "dump" {
+			dumps++
+			if dumps == 1 {
+				return `{"rules": []}`, nil
+			}
+			return `{"rules": [{"rule_id": 0, "rule_name": "testrule"}]}`, nil
+		}
+		return "", errors.Errorf("unexpected ceph command %q", args)
+	}
+
+	err := updateCrushMap(&clusterd.Context{Executor: executor}, AdminTestClusterInfo("mycluster"), "testrule", func(CrushMap) string {
+		t.Error("the rule should not be built when another writer already added it")
+		return ""
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 2, dumps)
+}
+
 func TestCreatePoolWithReplicasPerFailureDomain(t *testing.T) {
 	// This test goes via the path of explicit compile/decompile CRUSH map; ignored if 'crushtool' is not installed
 	// on local build machine
@@ -1028,6 +1054,17 @@ func TestCreateWriteAffinityPool(t *testing.T) {
 		assert.Equal(t, []string{"4"}, e.sizeSet)
 		assert.Equal(t, []string{WriteAffinityCrushRuleName(clusterSpec, p)}, e.ruleSet)
 		assert.Equal(t, []string{"crush_rule", "size"}, e.order, "the wider rule is set before the size")
+	})
+
+	t.Run("size parameter without enableCrushUpdates is rejected while the old rule is kept", func(t *testing.T) {
+		e := &writeAffinityTestExecutor{currentRule: "mypool_wa_0123abcd"}
+		p := newPool()
+		p.Replicated = cephv1.ReplicatedSpec{Size: 3}
+		p.Parameters = map[string]string{"size": "4"}
+		err := createReplicatedPoolForApp(e.context(t), AdminTestClusterInfo("mycluster"), clusterSpec, p, DefaultPGCount)
+		assert.ErrorContains(t, err, `cannot set parameter "size"`)
+		assert.Empty(t, e.sizeSet)
+		assert.Empty(t, e.ruleSet)
 	})
 
 	t.Run("size decrease sets the rule after the size", func(t *testing.T) {

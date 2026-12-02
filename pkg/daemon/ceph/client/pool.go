@@ -556,6 +556,14 @@ func createReplicatedPoolForApp(context *clusterd.Context, clusterInfo *ClusterI
 			return errors.Wrapf(err, "failed to create replicated pool %s. %s", pool.Name, string(output))
 		}
 	} else {
+		keepsWriteAffinityRule := !crushUpdatesEnabled && poolDetails.CrushRule != crushRuleName && isWriteAffinityCrushRule(pool.Name, poolDetails.CrushRule)
+		if keepsWriteAffinityRule {
+			for _, key := range []string{"size", "crush_rule"} {
+				if _, ok := pool.Parameters[key]; ok {
+					return errors.Errorf("cannot set parameter %q on pool %q while it keeps the write affinity crush rule %q. set enableCrushUpdates to apply the change", key, pool.Name, poolDetails.CrushRule)
+				}
+			}
+		}
 		// A write affinity rule places a fixed number of replicas, so the rule of a larger pool is set before its
 		// size and the rule of a smaller pool after its size
 		if crushUpdatesEnabled && (pool.IsWriteAffinityPool() || revertWriteAffinity) && pool.Replicated.Size > poolDetails.Size {
@@ -567,7 +575,7 @@ func createReplicatedPoolForApp(context *clusterd.Context, clusterInfo *ClusterI
 		// If the pool is type replicated, set the size for the pool if it changed
 		if !clusterSpec.IsStretchCluster() && pool.IsReplicated() && poolDetails.Size != pool.Replicated.Size {
 			// A write affinity rule places a fixed number of replicas, the PGs would be undersized
-			if !crushUpdatesEnabled && poolDetails.CrushRule != crushRuleName && isWriteAffinityCrushRule(pool.Name, poolDetails.CrushRule) {
+			if keepsWriteAffinityRule {
 				return errors.Errorf("cannot change the size of pool %q from %d to %d while it keeps the write affinity crush rule %q. set enableCrushUpdates to apply the change", pool.Name, poolDetails.Size, pool.Replicated.Size, poolDetails.CrushRule)
 			}
 			logger.Infof("pool size is changed from %d to %d", poolDetails.Size, pool.Replicated.Size)
@@ -935,6 +943,11 @@ func updateCrushMap(context *clusterd.Context, clusterInfo *ClusterInfo, ruleNam
 	crushMap, err = getCurrentCrushMap(context, clusterInfo)
 	if err != nil {
 		return errors.Wrap(err, "failed to get current crush map")
+	}
+	// Another writer may have added the rule before the version was read
+	if crushRuleExists(crushMap, ruleName) {
+		logger.Debugf("CRUSH rule %q already exists", ruleName)
+		return nil
 	}
 	ruleset := buildRule(crushMap)
 

@@ -247,18 +247,11 @@ func buildTwoStepCrushSteps(pool cephv1.PoolSpec) []stepSpec {
 }
 
 func generateRuleID(rules []ruleSpec) int {
-	newRulesID := rules[len(rules)-1].ID + 1
-
-	for {
-		ruleIDExists := checkIfRuleIDExists(rules, newRulesID)
-		if !ruleIDExists {
-			break
-		} else {
-			newRulesID++
+	for id := 0; ; id++ {
+		if !checkIfRuleIDExists(rules, id) {
+			return id
 		}
 	}
-
-	return newRulesID
 }
 
 func checkIfRuleIDExists(rules []ruleSpec, ID int) bool {

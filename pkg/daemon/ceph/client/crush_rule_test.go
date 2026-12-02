@@ -128,11 +128,15 @@ func Test_generateRuleID(t *testing.T) {
 		args []ruleSpec
 		want int
 	}{
-		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 2}, {ID: 3}}, 4},
-		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}, {ID: 5}}, 6},
-		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}}, 4},
-		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 3}}, 4},
-		{"ordered rules", []ruleSpec{{ID: 1}}, 2},
+		{"no rules", []ruleSpec{}, 0},
+		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 2}, {ID: 3}}, 0},
+		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}, {ID: 5}}, 0},
+		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}}, 0},
+		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 3}}, 0},
+		{"ordered rules", []ruleSpec{{ID: 1}}, 0},
+		{"gap after zero", []ruleSpec{{ID: 0}, {ID: 255}}, 1},
+		{"contiguous from zero", []ruleSpec{{ID: 0}, {ID: 1}, {ID: 2}}, 3},
+		{"starts at one", []ruleSpec{{ID: 1}, {ID: 2}}, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
