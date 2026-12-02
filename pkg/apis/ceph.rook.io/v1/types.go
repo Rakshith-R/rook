@@ -1482,6 +1482,7 @@ type ReplicatedSpec struct {
 }
 
 // WriteAffinitySpec represents the write affinity settings of a replicated pool
+// +kubebuilder:validation:MinProperties=1
 type WriteAffinitySpec struct {
 	// FailureDomains is the ordered list of CRUSH buckets that hold the replicas of the pool. The buckets
 	// must be of the type set in the pool failureDomain, for example the names of the zones. The first
@@ -1492,6 +1493,7 @@ type WriteAffinitySpec struct {
 	// +kubebuilder:validation:items:MinLength=1
 	// +kubebuilder:validation:items:MaxLength=63
 	// +listType=atomic
+	// +required
 	FailureDomains []string `json:"failureDomains"`
 }
 

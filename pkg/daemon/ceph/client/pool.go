@@ -983,10 +983,12 @@ func updateCrushMap(context *clusterd.Context, clusterInfo *ClusterInfo, ruleNam
 	}()
 
 	// Insert the plain rule into the decompiled crush map
+	// #nosec G703 -- path is the temporary file created by GetCompiledCrushMap, not user input
 	decompiledCRUSHMapText, err := os.ReadFile(filepath.Clean(decompiledCRUSHMapFilePath))
 	if err != nil && !os.IsNotExist(err) {
 		return errors.Wrapf(err, "failed to read decompiled crush map %q", decompiledCRUSHMapFilePath)
 	}
+	// #nosec G703 -- path is the temporary file created by GetCompiledCrushMap, not user input
 	if err := os.WriteFile(filepath.Clean(decompiledCRUSHMapFilePath), []byte(insertCrushRule(string(decompiledCRUSHMapText), ruleset)), 0o400); err != nil {
 		return errors.Wrapf(err, "failed to write decompiled crush map %q", decompiledCRUSHMapFilePath)
 	}

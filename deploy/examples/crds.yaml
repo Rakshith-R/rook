@@ -637,6 +637,7 @@ spec:
                       description: |-
                         WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                         The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                      minProperties: 1
                       properties:
                         failureDomains:
                           description: |-
@@ -8286,6 +8287,7 @@ spec:
                             description: |-
                               WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                               The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                            minProperties: 1
                             properties:
                               failureDomains:
                                 description: |-
@@ -8542,6 +8544,7 @@ spec:
                           description: |-
                             WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                             The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                          minProperties: 1
                           properties:
                             failureDomains:
                               description: |-
@@ -13880,6 +13883,7 @@ spec:
                           description: |-
                             WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                             The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                          minProperties: 1
                           properties:
                             failureDomains:
                               description: |-
@@ -15661,6 +15665,7 @@ spec:
                           description: |-
                             WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                             The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                          minProperties: 1
                           properties:
                             failureDomains:
                               description: |-
@@ -16916,6 +16921,7 @@ spec:
                           description: |-
                             WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                             The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                          minProperties: 1
                           properties:
                             failureDomains:
                               description: |-
@@ -17167,6 +17173,7 @@ spec:
                           description: |-
                             WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
                             The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
+                          minProperties: 1
                           properties:
                             failureDomains:
                               description: |-
