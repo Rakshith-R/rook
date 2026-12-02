@@ -20,7 +20,6 @@ metadata:
   namespace: rook-ceph # namespace:cluster
 spec:
   metadataPool:
-    # The CRUSH bucket type of every entry in writeAffinity.failureDomains
     failureDomain: zone
     replicated:
       size: 3
@@ -31,6 +30,7 @@ spec:
       replicated:
         size: 3
     - name: zone-a
+      # The CRUSH bucket type of every entry in writeAffinity.failureDomains
       failureDomain: zone
       replicated:
         size: 3

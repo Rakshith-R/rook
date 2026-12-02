@@ -492,7 +492,7 @@ func (r *ReconcileCephFilesystem) reportWriteAffinityCrushRuleMismatch(request r
 		pool.Name = dataPoolNames[i]
 		if msg := cephpool.WriteAffinityCrushRuleMismatch(r.context, r.clusterInfo, r.cephClusterSpec, pool); msg != "" {
 			log.NamedWarning(request.NamespacedName, logger, "%s", msg)
-			r.recorder.Eventf(cephFilesystem, nil, corev1.EventTypeWarning, "CrushRuleNotUpdated", "Reconciling", msg)
+			r.recorder.Eventf(cephFilesystem, nil, corev1.EventTypeWarning, "CrushRuleNotUpdated", "Reconciling", "%s", msg)
 		}
 	}
 }

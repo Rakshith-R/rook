@@ -476,6 +476,8 @@ func createReplicatedPoolForApp(context *clusterd.Context, clusterInfo *ClusterI
 	// of its spec, which may not be the one of the plain replicated path below.
 	crushUpdatesEnabled := pool.EnableCrushUpdates != nil && *pool.EnableCrushUpdates
 	revertWriteAffinity := poolExists && !pool.IsWriteAffinityPool() && isWriteAffinityCrushRule(pool.Name, poolDetails.CrushRule) && crushUpdatesEnabled
+	// The pool keeps its write affinity rule when it cannot be reverted, so no rule of the new placement may be added
+	keepsOldWriteAffinityRule := poolExists && !pool.IsWriteAffinityPool() && !revertWriteAffinity && isWriteAffinityCrushRule(pool.Name, poolDetails.CrushRule)
 
 	if pool.IsWriteAffinityPool() {
 		if clusterSpec.IsStretchCluster() {
@@ -504,10 +506,12 @@ func createReplicatedPoolForApp(context *clusterd.Context, clusterInfo *ClusterI
 				return errors.Wrapf(err, "failed to delete stale crush rule %q", crushRuleName)
 			}
 		}
-		// Create hybrid crush rule
-		err := createHybridCrushRule(context, clusterInfo, clusterSpec, crushRuleName, pool.PoolSpec)
-		if err != nil {
-			return errors.Wrapf(err, "failed to create hybrid crush rule %q", crushRuleName)
+		if !keepsOldWriteAffinityRule {
+			// Create hybrid crush rule
+			err := createHybridCrushRule(context, clusterInfo, clusterSpec, crushRuleName, pool.PoolSpec)
+			if err != nil {
+				return errors.Wrapf(err, "failed to create hybrid crush rule %q", crushRuleName)
+			}
 		}
 	} else {
 		if pool.Replicated.ReplicasPerFailureDomain > 1 {
@@ -517,10 +521,12 @@ func createReplicatedPoolForApp(context *clusterd.Context, clusterInfo *ClusterI
 					return errors.Wrapf(err, "failed to delete stale crush rule %q", crushRuleName)
 				}
 			}
-			// Create a two-step CRUSH rule for pools other than stretch clusters
-			err := createStretchCrushRule(context, clusterInfo, clusterSpec, crushRuleName, pool.PoolSpec)
-			if err != nil {
-				return errors.Wrapf(err, "failed to create two-step crush rule %q", crushRuleName)
+			if !keepsOldWriteAffinityRule {
+				// Create a two-step CRUSH rule for pools other than stretch clusters
+				err := createStretchCrushRule(context, clusterInfo, clusterSpec, crushRuleName, pool.PoolSpec)
+				if err != nil {
+					return errors.Wrapf(err, "failed to create two-step crush rule %q", crushRuleName)
+				}
 			}
 		} else {
 			// create a crush rule for a replicated pool, if a failure domain is specified
@@ -976,26 +982,24 @@ func updateCrushMap(context *clusterd.Context, clusterInfo *ClusterInfo, ruleNam
 		}
 	}()
 
-	// Append plain rule to the decompiled crush map
-	f, err := os.OpenFile(filepath.Clean(decompiledCRUSHMapFilePath), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o400)
-	if err != nil {
-		return errors.Wrapf(err, "failed to open decompiled crush map %q", decompiledCRUSHMapFilePath)
+	// Insert the plain rule into the decompiled crush map
+	decompiledCRUSHMapText, err := os.ReadFile(filepath.Clean(decompiledCRUSHMapFilePath))
+	if err != nil && !os.IsNotExist(err) {
+		return errors.Wrapf(err, "failed to read decompiled crush map %q", decompiledCRUSHMapFilePath)
 	}
-	defer func() {
-		err := f.Close()
-		if err != nil {
-			logger.Errorf("failed to close file %q. %v", f.Name(), err)
-		}
-	}()
-
-	// Append the new crush rule into the crush map
-	if _, err := f.WriteString(ruleset); err != nil {
-		return errors.Wrapf(err, "failed to append replicated plain crush rule to decompiled crush map %q", decompiledCRUSHMapFilePath)
+	if err := os.WriteFile(filepath.Clean(decompiledCRUSHMapFilePath), []byte(insertCrushRule(string(decompiledCRUSHMapText), ruleset)), 0o400); err != nil {
+		return errors.Wrapf(err, "failed to write decompiled crush map %q", decompiledCRUSHMapFilePath)
 	}
 
 	// Compile the plain text to CRUSH binary format
 	err = compileCRUSHMap(context, decompiledCRUSHMapFilePath)
 	if err != nil {
+		// A concurrent writer may have taken the rule ID between reading the map and compiling it, so retry
+		// when the crush map changed in the meantime.
+		osdDump, dumpErr := GetOSDDump(context, clusterInfo)
+		if dumpErr == nil && osdDump.CrushVersion != priorVersion {
+			return errors.Wrapf(errCrushMapChanged, "%v", err)
+		}
 		return errors.Wrap(err, "failed to compile crush map")
 	}
 	defer func() {
@@ -1015,6 +1019,16 @@ func updateCrushMap(context *clusterd.Context, clusterInfo *ClusterInfo, ruleNam
 	}
 
 	return nil
+}
+
+// insertCrushRule adds the rule to the decompiled crush map. The crushtool grammar requires every rule before the
+// choose_args blocks that crushtool --decompile emits at the end of the map when weight sets exist.
+func insertCrushRule(crushMapText, rule string) string {
+	const chooseArgsMarker = "\n# choose_args\n"
+	if i := strings.Index(crushMapText, chooseArgsMarker); i >= 0 {
+		return crushMapText[:i] + rule + crushMapText[i:]
+	}
+	return crushMapText + rule
 }
 
 func createReplicationCrushRule(context *clusterd.Context, clusterInfo *ClusterInfo, clusterSpec *cephv1.ClusterSpec, ruleName string, pool cephv1.NamedPoolSpec) error {

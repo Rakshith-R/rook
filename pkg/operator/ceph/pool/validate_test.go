@@ -485,6 +485,28 @@ func TestValidateWriteAffinitySharedOSD(t *testing.T) {
 	assert.ErrorContains(t, err, `crush buckets "a" and "b" share OSD 0`)
 }
 
+func TestValidateWriteAffinitySharedSubdomainOSD(t *testing.T) {
+	// zone z has racks r1 and r2 that both link the single host h, so the zone only holds one OSD
+	// even though it has two sub failure domain buckets
+	crushJSON := `{"devices": [{"id": 0}, {"id": 1}, {"id": 2}], "buckets": [
+		{"id": -1, "name": "default", "type_name": "root", "items": [{"id": -2}, {"id": -3}]},
+		{"id": -2, "name": "z", "type_name": "zone", "items": [{"id": -10}, {"id": -11}]},
+		{"id": -3, "name": "y", "type_name": "zone", "items": [{"id": -12}, {"id": -13}]},
+		{"id": -10, "name": "r1", "type_name": "rack", "items": [{"id": -20}]},
+		{"id": -11, "name": "r2", "type_name": "rack", "items": [{"id": -20}]},
+		{"id": -12, "name": "r3", "type_name": "rack", "items": [{"id": -21}]},
+		{"id": -13, "name": "r4", "type_name": "rack", "items": [{"id": -22}]},
+		{"id": -20, "name": "h", "type_name": "host", "items": [{"id": 0}]},
+		{"id": -21, "name": "h2", "type_name": "host", "items": [{"id": 1}]},
+		{"id": -22, "name": "h3", "type_name": "host", "items": [{"id": 2}]}]}`
+	var crush cephclient.CrushMap
+	assert.NoError(t, json.Unmarshal([]byte(crushJSON), &crush))
+	spec := writeAffinityPoolSpec("zone", 4, 2, "z", "y")
+	spec.Replicated.SubFailureDomain = "rack"
+	err := validateWriteAffinity(&cephv1.ClusterSpec{}, &spec, crush)
+	assert.ErrorContains(t, err, `failure domain "z" has 1 eligible OSDs, need at least 2`)
+}
+
 func TestValidateWriteAffinityWithCrushDump(t *testing.T) {
 	executor := &exectest.MockExecutor{}
 	executor.MockExecuteCommandWithOutput = func(command string, args ...string) (string, error) {

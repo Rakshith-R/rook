@@ -335,7 +335,7 @@ func (r *ReconcileCephBlockPool) reconcile(request reconcile.Request) (reconcile
 
 	if msg := WriteAffinityCrushRuleMismatch(r.context, clusterInfo, &cephCluster.Spec, poolSpec); msg != "" {
 		log.NamedWarning(request.NamespacedName, logger, "%s", msg)
-		r.recorder.Eventf(cephBlockPool, nil, corev1.EventTypeWarning, "CrushRuleNotUpdated", "Reconciling", msg)
+		r.recorder.Eventf(cephBlockPool, nil, corev1.EventTypeWarning, "CrushRuleNotUpdated", "Reconciling", "%s", msg)
 	}
 
 	// enable/disable RBD stats collection based on cephBlockPool spec

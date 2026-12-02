@@ -64,6 +64,10 @@ func TestValidateCephBlockPoolBuiltInPool(t *testing.T) {
 	}
 	err = ValidateCephBlockPool(p)
 	assert.EqualError(t, err, `invalid CephBlockPool spec: ceph built-in pool ".mgr" does not support writeAffinity`)
+
+	p.Spec.Name = ".nvmeof"
+	err = ValidateCephBlockPool(p)
+	assert.EqualError(t, err, `invalid CephBlockPool spec: ceph built-in pool ".nvmeof" does not support writeAffinity`)
 }
 
 func TestIsWriteAffinityPool(t *testing.T) {

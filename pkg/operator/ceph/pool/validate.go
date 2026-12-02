@@ -313,6 +313,10 @@ func validateWriteAffinity(clusterSpec *cephv1.ClusterSpec, p *cephv1.PoolSpec, 
 		if count := countCrushBuckets(crush, parents, subtree, subFailureDomain, p.DeviceClass); count < int(replicas) {
 			return errors.Errorf("crush bucket %q has %d buckets of type %q with OSDs%s, at least %d are required", name, count, subFailureDomain, deviceClassSuffix(p.DeviceClass), replicas)
 		}
+		// Sub failure domains can share a leaf bucket, so count the distinct OSDs that can hold the replicas
+		if count := countCrushBuckets(crush, parents, subtree, "osd", p.DeviceClass); count < int(replicas) {
+			return errors.Errorf("failure domain %q has %d eligible OSDs, need at least %d", name, count, replicas)
+		}
 	}
 	return nil
 }

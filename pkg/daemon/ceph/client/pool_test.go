@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/pkg/errors"
@@ -662,6 +663,68 @@ func TestUpdateCrushMapRuleAddedBeforeVersionRead(t *testing.T) {
 	assert.Equal(t, 2, dumps)
 }
 
+func TestInsertCrushRule(t *testing.T) {
+	const rule = "\nrule myrule {\n        id 1\n        type replicated\n}\n"
+	const base = "# begin crush map\nrule existing {\n}\n"
+
+	t.Run("without choose_args appends the rule", func(t *testing.T) {
+		assert.Equal(t, base+rule, insertCrushRule(base, rule))
+	})
+
+	t.Run("with choose_args inserts the rule before them", func(t *testing.T) {
+		const chooseArgs = "\n# choose_args\nchoose_args 0 {\n}\n"
+		result := insertCrushRule(base+chooseArgs, rule)
+		rulePos := strings.Index(result, "rule myrule")
+		chooseArgsPos := strings.Index(result, "# choose_args")
+		assert.Greater(t, chooseArgsPos, rulePos, "the rule must come before the choose_args blocks")
+		assert.Equal(t, "# choose_args\nchoose_args 0 {\n}\n", result[chooseArgsPos:], "the choose_args block is kept intact")
+	})
+}
+
+func TestAddCrushRuleRetriesWhenCompileFailsAndCrushMapChanged(t *testing.T) {
+	compileCalls := 0
+	dumpCalls := 0
+	executor := &exectest.MockExecutor{}
+	executor.MockExecuteCommandWithOutput = func(command string, args ...string) (string, error) {
+		logger.Infof("Command: %s %v", command, args)
+		if command == "crushtool" {
+			switch args[0] {
+			case "--decompile":
+				return "", nil
+			case "--compile":
+				compileCalls++
+				if compileCalls == 1 {
+					return "", errors.New("compile failed")
+				}
+				return "", nil
+			}
+		}
+		switch {
+		case args[0] == "osd" && args[1] == "dump":
+			dumpCalls++
+			if dumpCalls == 1 {
+				return `{"crush_version": 5}`, nil
+			}
+			// the crush map changed while compiling
+			return `{"crush_version": 6}`, nil
+		case args[0] == "osd" && args[1] == "getcrushmap":
+			return "", nil
+		case args[0] == "osd" && args[1] == "setcrushmap":
+			assert.Equal(t, "6", args[4], "the retry uses the new crush version")
+			return "", nil
+		case args[0] == "osd" && args[1] == "crush" && args[2] == "dump":
+			return `{"rules": []}`, nil
+		}
+		return "", errors.Errorf("unexpected command %s %q", command, args)
+	}
+
+	err := addCrushRule(&clusterd.Context{Executor: executor}, AdminTestClusterInfo("mycluster"), "testrule", func(CrushMap) string {
+		return "\nrule testrule {\n        id 1\n        type replicated\n}\n"
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 2, compileCalls)
+}
+
 func TestCreatePoolWithReplicasPerFailureDomain(t *testing.T) {
 	// This test goes via the path of explicit compile/decompile CRUSH map; ignored if 'crushtool' is not installed
 	// on local build machine
@@ -1127,6 +1190,28 @@ func TestCreateWriteAffinityPool(t *testing.T) {
 		p.Replicated = cephv1.ReplicatedSpec{Size: 4}
 		err := createReplicatedPoolForApp(e.context(t), AdminTestClusterInfo("mycluster"), stretchSpec, p, DefaultPGCount)
 		assert.NoError(t, err)
+		assert.Empty(t, e.ruleSet)
+		assert.Empty(t, e.rulesRemoved)
+	})
+
+	t.Run("removing writeAffinity with replicasPerFailureDomain without enableCrushUpdates keeps the rule", func(t *testing.T) {
+		e := &writeAffinityTestExecutor{currentRule: "mypool_wa_0123abcd", size: 4}
+		p := newPool()
+		p.Replicated = cephv1.ReplicatedSpec{Size: 4, ReplicasPerFailureDomain: 2}
+		err := createReplicatedPoolForApp(e.context(t), AdminTestClusterInfo("mycluster"), clusterSpec, p, DefaultPGCount)
+		assert.NoError(t, err)
+		assert.Equal(t, 0, e.crushMapSet, "the two-step rule is only created when it can be applied")
+		assert.Empty(t, e.ruleSet)
+		assert.Empty(t, e.rulesRemoved)
+	})
+
+	t.Run("removing writeAffinity from a hybrid pool without enableCrushUpdates keeps the rule", func(t *testing.T) {
+		e := &writeAffinityTestExecutor{currentRule: "mypool_wa_0123abcd"}
+		p := newPool()
+		p.Replicated = cephv1.ReplicatedSpec{Size: 3, HybridStorage: &cephv1.HybridStorageSpec{PrimaryDeviceClass: "ssd", SecondaryDeviceClass: "hdd"}}
+		err := createReplicatedPoolForApp(e.context(t), AdminTestClusterInfo("mycluster"), clusterSpec, p, DefaultPGCount)
+		assert.NoError(t, err)
+		assert.Equal(t, 0, e.crushMapSet, "the hybrid rule is only created when it can be applied")
 		assert.Empty(t, e.ruleSet)
 		assert.Empty(t, e.rulesRemoved)
 	})
