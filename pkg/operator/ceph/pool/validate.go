@@ -49,12 +49,17 @@ func validatePool(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo
 	return nil
 }
 
-// ValidatePoolSpec validates the spec of a pool of a CephFilesystem, CephObjectStore or CephObjectZone
+// ValidatePoolSpec validates the spec of a metadata pool of a CephFilesystem or a pool of a CephObjectStore or CephObjectZone
 func ValidatePoolSpec(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo, clusterSpec *cephv1.ClusterSpec, p *cephv1.PoolSpec) error {
 	// There is no client side zone pinning for these pools
 	if p.IsWriteAffinityPool() {
-		return errors.New("writeAffinity is only supported for CephBlockPool")
+		return errors.New("writeAffinity is only supported for CephBlockPool and CephFilesystem data pools")
 	}
+	return validatePoolSpec(context, clusterInfo, clusterSpec, p)
+}
+
+// ValidateFilesystemDataPoolSpec validates the spec of a data pool of a CephFilesystem, which supports writeAffinity
+func ValidateFilesystemDataPoolSpec(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo, clusterSpec *cephv1.ClusterSpec, p *cephv1.PoolSpec) error {
 	return validatePoolSpec(context, clusterInfo, clusterSpec, p)
 }
 

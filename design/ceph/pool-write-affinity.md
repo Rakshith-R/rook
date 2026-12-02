@@ -125,8 +125,10 @@ Semantics:
   everywhere, including in this CEL rule.
 - `deviceClass` and `crushRoot` keep their meaning and apply to every entry.
 - The field is optional. Pools without it are reconciled exactly as today.
-- `writeAffinity` is rejected for pools of a `CephFilesystem`, `CephObjectStore` or `CephObjectZone`, and for
-  the built-in pools `.mgr`, `.nfs` and `.rgw.root`. There is no client-side zone pinning for them.
+- `writeAffinity` is rejected for the metadata pool of a `CephFilesystem`, for pools of a `CephObjectStore` or
+  `CephObjectZone`, and for the built-in pools `.mgr`, `.nfs` and `.rgw.root`. There is no client-side zone
+  pinning for them. `CephFilesystem` data pools are supported, see
+  [filesystem-write-affinity.md](filesystem-write-affinity.md).
 
 ### Example
 

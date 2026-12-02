@@ -32,6 +32,7 @@ import (
 	"github.com/rook/rook/pkg/operator/ceph/config"
 	"github.com/rook/rook/pkg/operator/ceph/config/keyring"
 	opcontroller "github.com/rook/rook/pkg/operator/ceph/controller"
+	cephpool "github.com/rook/rook/pkg/operator/ceph/pool"
 	"github.com/rook/rook/pkg/operator/ceph/reporting"
 	"github.com/rook/rook/pkg/operator/k8sutil"
 	"github.com/rook/rook/pkg/util/log"
@@ -383,6 +384,8 @@ func (r *ReconcileCephFilesystem) reconcile(request reconcile.Request) (reconcil
 		return reconcileResponse, *cephFilesystem, err
 	}
 
+	r.reportWriteAffinityCrushRuleMismatch(request, cephFilesystem)
+
 	// update Mds cephx status
 	keyType := cephv1.CephxKeyTypeUndefined // daemon key type always takes the default from setDefaultCephxKeyType()
 	cephxStatus := keyring.UpdatedCephxStatus(r.shouldRotateCephxKeys, cephCluster.Spec.Security.CephX.Daemon, r.clusterInfo.CephVersion, cephFilesystem.Status.Cephx.Daemon, keyType)
@@ -477,6 +480,21 @@ func (r *ReconcileCephFilesystem) reconcile(request reconcile.Request) (reconcil
 	}
 
 	return reconcile.Result{}, *cephFilesystem, nil
+}
+
+func (r *ReconcileCephFilesystem) reportWriteAffinityCrushRuleMismatch(request reconcile.Request, cephFilesystem *cephv1.CephFilesystem) {
+	if len(cephFilesystem.Spec.DataPools) == 0 {
+		return
+	}
+	dataPoolNames := generateDataPoolNames(newFS(cephFilesystem.Name, cephFilesystem.Namespace), cephFilesystem.Spec)
+	for i := range cephFilesystem.Spec.DataPools {
+		pool := cephFilesystem.Spec.DataPools[i]
+		pool.Name = dataPoolNames[i]
+		if msg := cephpool.WriteAffinityCrushRuleMismatch(r.context, r.clusterInfo, r.cephClusterSpec, pool); msg != "" {
+			log.NamedWarning(request.NamespacedName, logger, "%s", msg)
+			r.recorder.Eventf(cephFilesystem, nil, corev1.EventTypeWarning, "CrushRuleNotUpdated", "Reconciling", msg)
+		}
+	}
 }
 
 func (r *ReconcileCephFilesystem) reconcileCreateFilesystem(cephFilesystem *cephv1.CephFilesystem) (reconcile.Result, error) {

@@ -592,10 +592,26 @@ func TestValidatePoolSpecRejectsWriteAffinity(t *testing.T) {
 
 	p := writeAffinityPoolSpec("zone", 2, 0, "a", "b")
 	err := ValidatePoolSpec(context, clusterInfo, clusterSpec, &p)
-	assert.EqualError(t, err, "writeAffinity is only supported for CephBlockPool")
+	assert.EqualError(t, err, "writeAffinity is only supported for CephBlockPool and CephFilesystem data pools")
 
 	p = cephv1.PoolSpec{Replicated: cephv1.ReplicatedSpec{Size: 3}}
 	assert.NoError(t, ValidatePoolSpec(context, clusterInfo, clusterSpec, &p))
+}
+
+func TestValidateFilesystemDataPoolSpecAcceptsWriteAffinity(t *testing.T) {
+	executor := &exectest.MockExecutor{}
+	executor.MockExecuteCommandWithOutput = func(command string, args ...string) (string, error) {
+		if args[0] == "osd" && args[1] == "crush" && args[2] == "dump" {
+			return writeAffinityCrushMapJSON, nil
+		}
+		return "", errors.Errorf("unexpected ceph command %q", args)
+	}
+	context := &clusterd.Context{Executor: executor}
+	clusterInfo := cephclient.AdminTestClusterInfo("mycluster")
+	clusterSpec := &cephv1.ClusterSpec{}
+
+	p := writeAffinityPoolSpec("zone", 3, 0, "a", "b", "c")
+	assert.NoError(t, ValidateFilesystemDataPoolSpec(context, clusterInfo, clusterSpec, &p))
 }
 
 func TestValidateDeviceClasses(t *testing.T) {
