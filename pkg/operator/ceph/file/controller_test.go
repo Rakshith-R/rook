@@ -668,3 +668,55 @@ func TestMdsKeyRotation(t *testing.T) {
 		assert.Contains(t, secret.StringData["keyring"], "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC==")
 	})
 }
+
+func TestReportWriteAffinityCrushRuleMismatch(t *testing.T) {
+	clusterInfo := client.AdminTestClusterInfo("mycluster")
+	clusterSpec := &cephv1.ClusterSpec{}
+	crushRule := ""
+	executor := &exectest.MockExecutor{
+		MockExecuteCommandWithOutput: func(command string, args ...string) (string, error) {
+			if args[0] == "osd" && args[1] == "pool" && args[2] == "get" {
+				return fmt.Sprintf(`{"pool":%q,"crush_rule":%q}`, args[3], crushRule), nil
+			}
+			return "", errors.Errorf("unexpected ceph command %q", args)
+		},
+	}
+	context := &clusterd.Context{Executor: executor}
+	cephFilesystem := &cephv1.CephFilesystem{
+		ObjectMeta: metav1.ObjectMeta{Name: "myfs", Namespace: namespace},
+		Spec: cephv1.FilesystemSpec{
+			DataPools: []cephv1.NamedPoolSpec{{
+				Name: "a",
+				PoolSpec: cephv1.PoolSpec{
+					FailureDomain: "zone",
+					Replicated: cephv1.ReplicatedSpec{
+						Size:          3,
+						WriteAffinity: &cephv1.WriteAffinitySpec{FailureDomains: []string{"a", "b", "c"}},
+					},
+				},
+			}},
+		},
+	}
+	pool := cephv1.NamedPoolSpec{Name: "myfs-a", PoolSpec: cephFilesystem.Spec.DataPools[0].PoolSpec}
+	desiredRule := client.WriteAffinityCrushRuleName(clusterSpec, pool)
+	request := reconcile.Request{NamespacedName: types.NamespacedName{Name: "myfs", Namespace: namespace}}
+
+	t.Run("mismatched crush rule emits event", func(t *testing.T) {
+		crushRule = "myfs-a"
+		recorder := events.NewFakeRecorder(50)
+		r := &ReconcileCephFilesystem{context: context, clusterInfo: clusterInfo, cephClusterSpec: clusterSpec, recorder: recorder}
+		r.reportWriteAffinityCrushRuleMismatch(request, cephFilesystem)
+		assert.Len(t, recorder.Events, 1)
+		event := <-recorder.Events
+		assert.Contains(t, event, "CrushRuleNotUpdated")
+		assert.Contains(t, event, desiredRule)
+	})
+
+	t.Run("matching crush rule emits no event", func(t *testing.T) {
+		crushRule = desiredRule
+		recorder := events.NewFakeRecorder(50)
+		r := &ReconcileCephFilesystem{context: context, clusterInfo: clusterInfo, cephClusterSpec: clusterSpec, recorder: recorder}
+		r.reportWriteAffinityCrushRuleMismatch(request, cephFilesystem)
+		assert.Empty(t, recorder.Events)
+	})
+}

@@ -72,6 +72,71 @@ func TestValidateSpec(t *testing.T) {
 	assert.Nil(t, validateFilesystem(context, clusterInfo, clusterSpec, fs))
 }
 
+func TestValidateFilesystemWriteAffinity(t *testing.T) {
+	crushMapJSON := `{
+	  "devices": [
+	    {"id": 0, "name": "osd.0", "class": "ssd"},
+	    {"id": 1, "name": "osd.1", "class": "ssd"},
+	    {"id": 2, "name": "osd.2", "class": "ssd"}
+	  ],
+	  "types": [
+	    {"type_id": 0, "name": "osd"},
+	    {"type_id": 1, "name": "host"},
+	    {"type_id": 9, "name": "zone"},
+	    {"type_id": 10, "name": "root"}
+	  ],
+	  "buckets": [
+	    {"id": -1, "name": "default", "type_id": 10, "type_name": "root", "items": [{"id": -10, "weight": 1, "pos": 0}, {"id": -11, "weight": 1, "pos": 1}, {"id": -12, "weight": 1, "pos": 2}]},
+	    {"id": -10, "name": "zone-a", "type_id": 9, "type_name": "zone", "items": [{"id": -20, "weight": 1, "pos": 0}]},
+	    {"id": -11, "name": "zone-b", "type_id": 9, "type_name": "zone", "items": [{"id": -21, "weight": 1, "pos": 0}]},
+	    {"id": -12, "name": "zone-c", "type_id": 9, "type_name": "zone", "items": [{"id": -22, "weight": 1, "pos": 0}]},
+	    {"id": -20, "name": "host-a", "type_id": 1, "type_name": "host", "items": [{"id": 0, "weight": 1, "pos": 0}]},
+	    {"id": -21, "name": "host-b", "type_id": 1, "type_name": "host", "items": [{"id": 1, "weight": 1, "pos": 0}]},
+	    {"id": -22, "name": "host-c", "type_id": 1, "type_name": "host", "items": [{"id": 2, "weight": 1, "pos": 0}]}
+	  ]
+	}`
+	executor := &exectest.MockExecutor{}
+	executor.MockExecuteCommandWithOutput = func(command string, args ...string) (string, error) {
+		if args[0] == "osd" && args[1] == "crush" && args[2] == "dump" {
+			return crushMapJSON, nil
+		}
+		return "", fmt.Errorf("unexpected ceph command %q", args)
+	}
+	context := &clusterd.Context{Executor: executor}
+	clusterInfo := cephclient.AdminTestClusterInfo("mycluster")
+	clusterSpec := &cephv1.ClusterSpec{}
+
+	plainPool := cephv1.PoolSpec{Replicated: cephv1.ReplicatedSpec{Size: 3}}
+	writeAffinityPool := cephv1.PoolSpec{
+		FailureDomain: "zone",
+		Replicated: cephv1.ReplicatedSpec{
+			Size:                     3,
+			ReplicasPerFailureDomain: 1,
+			WriteAffinity:            &cephv1.WriteAffinitySpec{FailureDomains: []string{"zone-a", "zone-b", "zone-c"}},
+		},
+	}
+
+	newFilesystem := func(metadataPool, dataPool cephv1.PoolSpec) *cephv1.CephFilesystem {
+		return &cephv1.CephFilesystem{
+			ObjectMeta: metav1.ObjectMeta{Name: "myfs", Namespace: clusterInfo.Namespace},
+			Spec: cephv1.FilesystemSpec{
+				MetadataServer: cephv1.MetadataServerSpec{ActiveCount: 1},
+				MetadataPool:   cephv1.NamedPoolSpec{PoolSpec: metadataPool},
+				DataPools:      []cephv1.NamedPoolSpec{{PoolSpec: dataPool}},
+			},
+		}
+	}
+
+	t.Run("writeAffinity on a data pool", func(t *testing.T) {
+		assert.NoError(t, validateFilesystem(context, clusterInfo, clusterSpec, newFilesystem(plainPool, writeAffinityPool)))
+	})
+
+	t.Run("writeAffinity on the metadata pool", func(t *testing.T) {
+		err := validateFilesystem(context, clusterInfo, clusterSpec, newFilesystem(writeAffinityPool, plainPool))
+		assert.ErrorContains(t, err, "invalid metadata pool: writeAffinity is only supported for CephBlockPool and CephFilesystem data pools")
+	})
+}
+
 func TestHasDuplicatePoolNames(t *testing.T) {
 	// PoolSpec with no duplicates
 	fs := &cephv1.CephFilesystem{

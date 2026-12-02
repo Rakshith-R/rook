@@ -28,3 +28,5 @@ Notes for the v1.22.0 release, including breaking changes and new features.
 - The OSD PDBs now count pools without a `failureDomain` or with the `osd` failure domain as `host`, and take into
   account the `subFailureDomain` of replicated pools with more than one replica per failure domain. In clusters with
   such pools, for example stretch clusters, the PDBs may allow fewer OSDs to be disrupted at the same time.
+- CephBlockPool and CephFilesystem data pools can pin the primary OSD to a failure domain with
+  `replicated.writeAffinity`.
