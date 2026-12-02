@@ -1478,7 +1478,7 @@ type ReplicatedSpec struct {
 	// WriteAffinity places the replicas of the pool in an explicit, ordered list of CRUSH failure domains.
 	// The primary OSD of every PG is in the first failure domain of the list. Only supported for CephBlockPool and CephFilesystem data pools.
 	// +optional
-	WriteAffinity *WriteAffinitySpec `json:"writeAffinity,omitempty"`
+	WriteAffinity *WriteAffinitySpec `json:"writeAffinity,omitzero"` //nolint:kubeapilinter // nil means writeAffinity is not set
 }
 
 // WriteAffinitySpec represents the write affinity settings of a replicated pool
@@ -1494,7 +1494,7 @@ type WriteAffinitySpec struct {
 	// +kubebuilder:validation:items:MaxLength=63
 	// +listType=atomic
 	// +required
-	FailureDomains []string `json:"failureDomains"`
+	FailureDomains []string `json:"failureDomains,omitempty"`
 }
 
 // HybridStorageSpec represents the settings for hybrid storage pool

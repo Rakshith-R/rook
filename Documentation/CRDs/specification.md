@@ -15149,7 +15149,7 @@ HybridStorageSpec
 </tr>
 <tr>
 <td>
-<code>writeAffinity</code><br/>
+<code>writeAffinity,omitzero</code><br/>
 <em>
 <a href="#ceph.rook.io/v1.WriteAffinitySpec">
 WriteAffinitySpec
