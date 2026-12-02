@@ -333,7 +333,7 @@ func (r *ReconcileCephBlockPool) reconcile(request reconcile.Request) (reconcile
 		return reconcileResponse, *cephBlockPool, errors.Wrapf(err, "failed to create pool %q.", cephBlockPool.GetName())
 	}
 
-	if msg := writeAffinityCrushRuleMismatch(r.context, clusterInfo, &cephCluster.Spec, poolSpec); msg != "" {
+	if msg := WriteAffinityCrushRuleMismatch(r.context, clusterInfo, &cephCluster.Spec, poolSpec); msg != "" {
 		log.NamedWarning(request.NamespacedName, logger, "%s", msg)
 		r.recorder.Eventf(cephBlockPool, nil, corev1.EventTypeWarning, "CrushRuleNotUpdated", "Reconciling", msg)
 	}
@@ -582,9 +582,9 @@ func createPool(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo, 
 	return nil
 }
 
-// writeAffinityCrushRuleMismatch returns a message if a pool does not use the crush rule of its writeAffinity
+// WriteAffinityCrushRuleMismatch returns a message if a pool does not use the crush rule of its writeAffinity
 // setting, which happens when enableCrushUpdates is not set on an existing pool.
-func writeAffinityCrushRuleMismatch(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo, clusterSpec *cephv1.ClusterSpec, p cephv1.NamedPoolSpec) string {
+func WriteAffinityCrushRuleMismatch(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo, clusterSpec *cephv1.ClusterSpec, p cephv1.NamedPoolSpec) string {
 	crushUpdatesEnabled := p.EnableCrushUpdates != nil && *p.EnableCrushUpdates
 	// A pool that is not a write affinity pool only keeps a write affinity rule when the change is not allowed
 	if !p.IsWriteAffinityPool() && crushUpdatesEnabled {

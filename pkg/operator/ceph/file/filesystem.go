@@ -161,7 +161,7 @@ func validateFilesystem(context *clusterd.Context, clusterInfo *cephclient.Clust
 	}
 	for _, p := range f.Spec.DataPools {
 		localPoolSpec := p.PoolSpec
-		if err := cephpool.ValidatePoolSpec(context, clusterInfo, clusterSpec, &localPoolSpec); err != nil {
+		if err := cephpool.ValidateFilesystemDataPoolSpec(context, clusterInfo, clusterSpec, &localPoolSpec); err != nil {
 			return errors.Wrap(err, "Invalid data pool")
 		}
 	}
