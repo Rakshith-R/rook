@@ -123,6 +123,16 @@ The pools allow all of the settings defined in the Pool CRD spec. For more detai
     `preserveFilesystemOnDelete`. For backwards compatibility and upgradeability, if this is set to
     'true', Rook will treat `preserveFilesystemOnDelete` as being set to 'true'.
 
+### Write Affinity
+
+An entry of `dataPools` can set `replicated.writeAffinity` to pin the primary OSD of its PGs to a failure domain, for example a zone. See the [write affinity](../Block-Storage/ceph-block-pool-crd.md#write-affinity) section of the CephBlockPool CRD for the field semantics, validation, and generated CRUSH rule. `writeAffinity` is not supported on `metadataPool`, which rejects it.
+
+The usual layout is one data pool per zone, each with a different first entry in `writeAffinity.failureDomains`. A StorageClass selects the per-zone pool with its `pool` parameter, or a [`CephFilesystemSubVolumeGroup`](ceph-fs-subvolumegroup-crd.md) selects it with `dataPoolName`. ceph-csi has no topology-based provisioning for CephFS, so a separate StorageClass per zone is needed.
+
+The first entry of `dataPools` is the default data pool, and the MDS writes the backtrace of every file to it whatever the file layout says. Leave `writeAffinity` unset on the default data pool so backtrace writes are not pinned to one zone, and set it only on the additional per-zone pools.
+
+Switching an existing data pool to a different CRUSH rule requires `enableCrushUpdates: true`. Without it the pool keeps its current rule and the operator emits a `CrushRuleNotUpdated` warning event.
+
 ### Generated Pool Names
 
 Both `metadataPool` and `dataPools` support defining names as required. The final pool name will consist of the filesystem name and pool name, e.g., `<fsName>-<poolName>` or `<fsName>-metadata` for `metadataPool`. For more granular configuration you may want to set `preservePoolNames` to `true` in `pools` to disable generation of names. In that case all pool names defined are used as given.
