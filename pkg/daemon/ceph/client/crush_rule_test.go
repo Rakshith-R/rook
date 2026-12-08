@@ -92,12 +92,19 @@ func TestInjectCRUSHMapMap(t *testing.T) {
 	executor.MockExecuteCommandWithOutput = func(command string, args ...string) (string, error) {
 		logger.Infof("Command: %s %v", command, args)
 		if args[0] == "osd" && args[1] == "setcrushmap" && args[2] == "--in-file" && args[3] == "/tmp/063990228.compiled" {
-			return "3", nil
+			if args[4] == "7" {
+				return "3", nil
+			}
+			if args[4] == "--connect-timeout=15" {
+				return "3", nil
+			}
 		}
 		return "", errors.Errorf("unexpected ceph command '%v'", args)
 	}
 
-	err := injectCRUSHMap(&clusterd.Context{Executor: executor}, AdminTestClusterInfo("mycluster"), "/tmp/063990228.compiled")
+	err := injectCRUSHMap(&clusterd.Context{Executor: executor}, AdminTestClusterInfo("mycluster"), "/tmp/063990228.compiled", 7)
+	assert.Nil(t, err)
+	err = injectCRUSHMap(&clusterd.Context{Executor: executor}, AdminTestClusterInfo("mycluster"), "/tmp/063990228.compiled", -1)
 	assert.Nil(t, err)
 }
 
@@ -121,11 +128,15 @@ func Test_generateRuleID(t *testing.T) {
 		args []ruleSpec
 		want int
 	}{
-		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 2}, {ID: 3}}, 4},
-		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}, {ID: 5}}, 6},
-		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}}, 4},
-		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 3}}, 4},
-		{"ordered rules", []ruleSpec{{ID: 1}}, 2},
+		{"no rules", []ruleSpec{}, 0},
+		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 2}, {ID: 3}}, 0},
+		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}, {ID: 5}}, 0},
+		{"unordered rules", []ruleSpec{{ID: 1}, {ID: 3}, {ID: 2}}, 0},
+		{"ordered rules", []ruleSpec{{ID: 1}, {ID: 3}}, 0},
+		{"ordered rules", []ruleSpec{{ID: 1}}, 0},
+		{"gap after zero", []ruleSpec{{ID: 0}, {ID: 255}}, 1},
+		{"contiguous from zero", []ruleSpec{{ID: 0}, {ID: 1}, {ID: 2}}, 3},
+		{"starts at one", []ruleSpec{{ID: 1}, {ID: 2}}, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -134,4 +145,11 @@ func Test_generateRuleID(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildTwoStepPlainCrushRuleDefaultStretch(t *testing.T) {
+	// the default stretch rule does not set replicasPerFailureDomain, it must still place two replicas per zone
+	pool := cephv1.PoolSpec{CrushRoot: "default", FailureDomain: "zone", Replicated: cephv1.ReplicatedSpec{SubFailureDomain: "host"}}
+	rule := buildTwoStepPlainCrushRule(CrushMap{}, defaultStretchCrushRuleName, pool)
+	assert.Contains(t, rule, "step choose firstn 0 type zone\n        step chooseleaf firstn 2 type host\n")
 }

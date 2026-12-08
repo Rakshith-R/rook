@@ -32,12 +32,25 @@ func (p *PoolSpec) IsHybridStoragePool() bool {
 	return p.Replicated.HybridStorage != nil
 }
 
+// IsWriteAffinityPool returns whether the pool pins the primary OSD to a failure domain with writeAffinity
+func (p *PoolSpec) IsWriteAffinityPool() bool {
+	return p.Replicated.WriteAffinity != nil && len(p.Replicated.WriteAffinity.FailureDomains) > 0
+}
+
+// IsBuiltinPoolName returns whether the name is one of the ceph built-in pools Rook can configure
+func IsBuiltinPoolName(name string) bool {
+	return name == ".rgw.root" || name == ".mgr" || name == ".nfs" || name == ".nvmeof"
+}
+
 // ValidateCephBlockPool validates specifically a CephBlockPool's spec (not just any NamedPoolSpec)
 func ValidateCephBlockPool(p *CephBlockPool) error {
 	if p.Spec.Name == ".rgw.root" || p.Spec.Name == ".mgr" || p.Spec.Name == ".nfs" {
 		if p.Spec.IsErasureCoded() {
 			return errors.Errorf("invalid CephBlockPool spec: ceph built-in pool %q cannot be erasure coded", p.Spec.Name)
 		}
+	}
+	if IsBuiltinPoolName(p.Spec.Name) && p.Spec.IsWriteAffinityPool() {
+		return errors.Errorf("invalid CephBlockPool spec: ceph built-in pool %q does not support writeAffinity", p.Spec.Name)
 	}
 
 	return validatePoolSpec(p.ToNamedPoolSpec())

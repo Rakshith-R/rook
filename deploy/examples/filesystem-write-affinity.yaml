@@ -1,0 +1,132 @@
+#################################################################################################################
+# Create a CephFilesystem whose per-zone data pools pin the primary OSDs to their zone, and one StorageClass per
+# zone that provisions volumes in the matching data pool.
+# Every data pool keeps three replicas, one per zone; only the primary zone differs, since the order of the
+# writeAffinity.failureDomains list is rotated per pool.
+# The first data pool is the default data pool of the filesystem and deliberately has no writeAffinity: the MDS
+# writes the backtrace of every file to it, so pinning it would send those writes to a single zone.
+# A minimum of one OSD in each of the three zones is required. The nodes must carry the
+# topology.kubernetes.io/zone label with the values us-east-1a, us-east-1b and us-east-1c.
+# Workloads must run in the zone of the StorageClass they use to benefit from the local primary. Unlike RBD
+# topology provisioning, ceph-csi has no topology-based provisioning for CephFS, so the zone is chosen by
+# picking a StorageClass, and a CephFS PV carries no node affinity.
+#  kubectl create -f filesystem-write-affinity.yaml
+#################################################################################################################
+
+apiVersion: ceph.rook.io/v1
+kind: CephFilesystem
+metadata:
+  name: myfs-wa
+  namespace: rook-ceph # namespace:cluster
+spec:
+  metadataPool:
+    failureDomain: zone
+    replicated:
+      size: 3
+  dataPools:
+    # The first data pool is the default data pool of the filesystem. Keep it free of writeAffinity, see above.
+    - name: default
+      failureDomain: zone
+      replicated:
+        size: 3
+    - name: zone-a
+      # The CRUSH bucket type of every entry in writeAffinity.failureDomains
+      failureDomain: zone
+      replicated:
+        size: 3
+        # The first entry holds the primary OSD of every PG
+        writeAffinity:
+          failureDomains:
+            - us-east-1a
+            - us-east-1b
+            - us-east-1c
+    - name: zone-b
+      failureDomain: zone
+      replicated:
+        size: 3
+        writeAffinity:
+          failureDomains:
+            - us-east-1b
+            - us-east-1c
+            - us-east-1a
+    - name: zone-c
+      failureDomain: zone
+      replicated:
+        size: 3
+        writeAffinity:
+          failureDomains:
+            - us-east-1c
+            - us-east-1a
+            - us-east-1b
+  metadataServer:
+    activeCount: 1
+    activeStandby: true
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rook-cephfs-myfs-wa-zone-a
+provisioner: rook-ceph.cephfs.csi.ceph.com # csi-provisioner-name
+parameters:
+  # clusterID is the namespace where the rook cluster is running
+  # If you change this namespace, also change the namespace below where the secret namespaces are defined
+  clusterID: rook-ceph # namespace:cluster
+
+  # CephFS filesystem name into which the volume shall be created
+  fsName: myfs-wa
+
+  # Ceph pool into which the volume shall be created, selected for the zone of the consuming workload
+  pool: myfs-wa-zone-a
+
+  # The secrets contain Ceph admin credentials. These are generated automatically by the operator
+  # in the same namespace as the cluster.
+  csi.storage.k8s.io/provisioner-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/provisioner-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/controller-expand-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-expand-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/controller-publish-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-publish-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/node-stage-secret-name: rook-csi-cephfs-node
+  csi.storage.k8s.io/node-stage-secret-namespace: rook-ceph # namespace:cluster
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rook-cephfs-myfs-wa-zone-b
+provisioner: rook-ceph.cephfs.csi.ceph.com # csi-provisioner-name
+parameters:
+  clusterID: rook-ceph # namespace:cluster
+  fsName: myfs-wa
+  pool: myfs-wa-zone-b
+  csi.storage.k8s.io/provisioner-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/provisioner-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/controller-expand-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-expand-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/controller-publish-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-publish-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/node-stage-secret-name: rook-csi-cephfs-node
+  csi.storage.k8s.io/node-stage-secret-namespace: rook-ceph # namespace:cluster
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rook-cephfs-myfs-wa-zone-c
+provisioner: rook-ceph.cephfs.csi.ceph.com # csi-provisioner-name
+parameters:
+  clusterID: rook-ceph # namespace:cluster
+  fsName: myfs-wa
+  pool: myfs-wa-zone-c
+  csi.storage.k8s.io/provisioner-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/provisioner-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/controller-expand-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-expand-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/controller-publish-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-publish-secret-namespace: rook-ceph # namespace:cluster
+  csi.storage.k8s.io/node-stage-secret-name: rook-csi-cephfs-node
+  csi.storage.k8s.io/node-stage-secret-namespace: rook-ceph # namespace:cluster
+reclaimPolicy: Delete
+allowVolumeExpansion: true

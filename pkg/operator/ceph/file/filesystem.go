@@ -159,9 +159,14 @@ func validateFilesystem(context *clusterd.Context, clusterInfo *cephclient.Clust
 	if err := cephpool.ValidatePoolSpec(context, clusterInfo, clusterSpec, &localMetadataPoolSpec); err != nil {
 		return errors.Wrap(err, "invalid metadata pool")
 	}
-	for _, p := range f.Spec.DataPools {
+	dataPoolNames := generateDataPoolNames(newFS(f.Name, f.Namespace), f.Spec)
+	for i, p := range f.Spec.DataPools {
+		// with preservePoolNames a data pool can be named like a built-in pool
+		if p.IsWriteAffinityPool() && cephv1.IsBuiltinPoolName(dataPoolNames[i]) {
+			return errors.Errorf("Invalid data pool: ceph built-in pool %q does not support writeAffinity", dataPoolNames[i])
+		}
 		localPoolSpec := p.PoolSpec
-		if err := cephpool.ValidatePoolSpec(context, clusterInfo, clusterSpec, &localPoolSpec); err != nil {
+		if err := cephpool.ValidateFilesystemDataPoolSpec(context, clusterInfo, clusterSpec, &localPoolSpec); err != nil {
 			return errors.Wrap(err, "Invalid data pool")
 		}
 	}
@@ -283,16 +288,19 @@ func (f *Filesystem) doFilesystemCreate(context *clusterd.Context, clusterInfo *
 		dataPool := spec.DataPools[i]
 		dataPool.Name = dataPoolNames[i]
 		dataPool.Application = cephfsApplication
-		if _, poolFound := reversedPoolMap[dataPool.Name]; !poolFound {
-			err = cephclient.CreatePool(context, clusterInfo, clusterSpec, &dataPool)
-			if err != nil {
-				return errors.Wrapf(err, "failed to create data pool %q", dataPool.Name)
-			}
-			if dataPool.IsErasureCoded() {
-				// An erasure coded data pool used for a filesystem must allow overwrites
-				if err := cephclient.SetPoolProperty(context, clusterInfo, dataPool.Name, "allow_ec_overwrites", "true"); err != nil {
-					log.NamedWarning(opcontroller.NsName(f.Namespace, f.Name), logger, "failed to set ec pool property. %v", err)
-				}
+		_, poolFound := reversedPoolMap[dataPool.Name]
+		// an existing data pool is updated to apply or revert its write affinity crush rule
+		if poolFound && !dataPool.IsWriteAffinityPool() && !usesWriteAffinityCrushRule(context, clusterInfo, dataPool.Name) {
+			continue
+		}
+		err = cephclient.CreatePool(context, clusterInfo, clusterSpec, &dataPool)
+		if err != nil {
+			return errors.Wrapf(err, "failed to create data pool %q", dataPool.Name)
+		}
+		if dataPool.IsErasureCoded() {
+			// An erasure coded data pool used for a filesystem must allow overwrites
+			if err := cephclient.SetPoolProperty(context, clusterInfo, dataPool.Name, "allow_ec_overwrites", "true"); err != nil {
+				log.NamedWarning(opcontroller.NsName(f.Namespace, f.Name), logger, "failed to set ec pool property. %v", err)
 			}
 		}
 	}
@@ -305,6 +313,16 @@ func (f *Filesystem) doFilesystemCreate(context *clusterd.Context, clusterInfo *
 
 	log.NamedInfo(opcontroller.NsName(f.Namespace, f.Name), logger, "created filesystem %q on %d data pool(s) and metadata pool %q", f.Name, len(dataPoolNames), metadataPool.Name)
 	return nil
+}
+
+// usesWriteAffinityCrushRule returns whether the existing pool still uses a write affinity crush rule
+func usesWriteAffinityCrushRule(context *clusterd.Context, clusterInfo *cephclient.ClusterInfo, poolName string) bool {
+	details, err := cephclient.GetPoolDetails(context, clusterInfo, poolName)
+	if err != nil {
+		logger.Warningf("failed to get details of pool %q to check its crush rule. %v", poolName, err)
+		return false
+	}
+	return cephclient.IsWriteAffinityCrushRule(poolName, details.CrushRule)
 }
 
 // downFilesystem marks the filesystem as down and the MDSes as failed
